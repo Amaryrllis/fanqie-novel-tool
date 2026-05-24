@@ -63,6 +63,43 @@ novel-tool build --project-name 旧城灯约 --write-chapters --draft-mode llm
 
 每章目标字数默认是 `target_words / chapters`，即 20 章约 20 万字时每章约 1 万字。实际平台连载常见章节更短，建议投稿前按编辑和活动规则拆分。
 
+## 邮件发送
+
+生成完成后可以把运行摘要和本次生成目录的 zip 发到指定邮箱。SMTP 密码或授权码建议只放环境变量，不写进公开配置：
+
+```bash
+export NOVEL_SMTP_HOST="smtp.example.com"
+export NOVEL_SMTP_PORT="587"
+export NOVEL_SMTP_USERNAME="sender@example.com"
+export NOVEL_SMTP_PASSWORD="邮箱授权码"
+export NOVEL_EMAIL_FROM="sender@example.com"
+
+novel-tool build --project-name 旧城灯约 --write-chapters --email-to editor@example.com
+```
+
+配置文件也支持：
+
+```json
+{
+  "email": {
+    "enabled": true,
+    "to": "editor@example.com",
+    "subject": "旧城灯约生成结果",
+    "smtp_host": "smtp.example.com",
+    "smtp_port": 587,
+    "use_tls": true,
+    "attach_zip": true,
+    "max_attachment_mb": 20
+  }
+}
+```
+
+如果附件超过 `max_attachment_mb`，工具只发送摘要和本地输出路径，不附带 zip。只想发摘要可加：
+
+```bash
+novel-tool build --project-name 旧城灯约 --email-to editor@example.com --email-no-zip
+```
+
 ## Ubuntu 部署
 
 ```bash

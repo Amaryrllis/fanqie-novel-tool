@@ -11,5 +11,16 @@
   "write_chapters": true,
   "draft_mode": "packet",
   "no_latest": false,
+  "email": {
+    "enabled": false,
+    "to": "editor@example.com",
+    "subject": "旧城灯约生成结果",
+    "smtp_host": "smtp.example.com",
+    "smtp_port": 587,
+    "use_tls": true,
+    "use_ssl": false,
+    "attach_zip": true,
+    "max_attachment_mb": 20
+  },
   "submitter": "fanqie_manual"
 }

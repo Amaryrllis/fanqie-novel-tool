@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from .archive import ArchivePaths, resolve_archive_paths, sync_latest
+from .emailer import EmailConfigError, email_config_from_mapping, send_pipeline_email
 from .io import write_json
 from .pipeline import build_project, scout_only
 from .scheduler import (
@@ -29,6 +30,10 @@ def _add_common_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--rank-url", default="https://fanqienovel.com/rank", help="番茄榜单 URL")
     parser.add_argument("--top-n", type=int, default=10, help="抓取前 N 本")
     parser.add_argument("--offline", action="store_true", help="使用离线样例数据")
+    parser.add_argument("--email-to", help="生成完成后发送到指定邮箱，多个邮箱用逗号分隔")
+    parser.add_argument("--email-subject", help="邮件主题")
+    parser.add_argument("--email-no-zip", action="store_true", help="只发送摘要，不附带生成目录 zip")
+    parser.add_argument("--email-max-mb", type=int, help="zip 附件最大 MB，默认 20")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -137,6 +142,32 @@ def _print_result(result) -> None:
         print(f"投稿材料: {len(result.submission_paths)} 个")
 
 
+def _resolve_email_mapping(config: dict[str, Any], args: argparse.Namespace) -> dict[str, Any]:
+    email = dict(config.get("email") or {})
+    if getattr(args, "email_to", None):
+        email["enabled"] = True
+        email["to"] = args.email_to
+    if getattr(args, "email_subject", None):
+        email["subject"] = args.email_subject
+    if getattr(args, "email_no_zip", False):
+        email["attach_zip"] = False
+    if getattr(args, "email_max_mb", None) is not None:
+        email["max_attachment_mb"] = args.email_max_mb
+    return email
+
+
+def _send_email_if_configured(result, config: dict[str, Any], args: argparse.Namespace) -> None:
+    email_config = email_config_from_mapping(_resolve_email_mapping(config, args))
+    if not email_config.enabled:
+        return
+    try:
+        status = send_pipeline_email(result, email_config)
+        print(status)
+    except (EmailConfigError, OSError, RuntimeError) as exc:
+        result.warnings.append(f"邮件发送失败：{exc}")
+        write_json(Path(result.output_dir) / "pipeline-manifest.json", result)
+
+
 def _handle_schedule(args: argparse.Namespace) -> int:
     if args.schedule_command == "remove":
         remove_cron(args.name)
@@ -200,6 +231,7 @@ def main(argv: list[str] | None = None) -> int:
 
     update_latest = not bool(config.get("no_latest", getattr(args, "no_latest", False)))
     _finalize_archive(result, archive_paths, update_latest)
+    _send_email_if_configured(result, config, args)
     _print_result(result)
     return 0
 
