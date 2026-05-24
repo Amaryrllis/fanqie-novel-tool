@@ -1,0 +1,71 @@
+{
+  "source_url": "fixture://fanqie_rank_sample",
+  "books": [
+    {
+      "rank": 1,
+      "title": "样例：旧城异常档案",
+      "author": "样例作者A",
+      "category": "都市脑洞",
+      "status": "连载中",
+      "readers": "在读: 30万",
+      "summary": "都市怪谈+组织任务+规则能力。普通职员在旧城档案馆接触异常工单，每次解决事件都会留下代价。",
+      "source_url": "fixture://fanqie_rank_sample",
+      "tags": ["都市怪谈", "组织任务", "规则能力"],
+      "updated_at": "",
+      "raw": {}
+    },
+    {
+      "rank": 2,
+      "title": "样例：灯下无影人",
+      "author": "样例作者B",
+      "category": "悬疑脑洞",
+      "status": "已完结",
+      "readers": "在读: 25万",
+      "summary": "悬疑脑洞+民俗规则+轻群像。主角发现影子能记录人的债务，城市夜晚藏着旧日契约。",
+      "source_url": "fixture://fanqie_rank_sample",
+      "tags": ["悬疑脑洞", "民俗规则", "轻群像"],
+      "updated_at": "",
+      "raw": {}
+    },
+    {
+      "rank": 3,
+      "title": "样例：第九号维修单",
+      "author": "样例作者C",
+      "category": "都市高武",
+      "status": "连载中",
+      "readers": "在读: 20万",
+      "summary": "都市高武+副本任务+升级。维修员通过处理异常设施获得规则工具，同时被隐藏组织追踪。",
+      "source_url": "fixture://fanqie_rank_sample",
+      "tags": ["都市高武", "副本任务", "升级"],
+      "updated_at": "",
+      "raw": {}
+    },
+    {
+      "rank": 4,
+      "title": "样例：白昼失火",
+      "author": "样例作者D",
+      "category": "规则怪谈",
+      "status": "已完结",
+      "readers": "在读: 18万",
+      "summary": "规则怪谈+神明悬疑+反派组织。白天出现不该存在的黑影，主角必须在固定规则内救人。",
+      "source_url": "fixture://fanqie_rank_sample",
+      "tags": ["规则怪谈", "神明悬疑", "反派组织"],
+      "updated_at": "",
+      "raw": {}
+    },
+    {
+      "rank": 5,
+      "title": "样例：长夜巡检人",
+      "author": "样例作者E",
+      "category": "民俗悬疑",
+      "status": "连载中",
+      "readers": "在读: 15万",
+      "summary": "民俗悬疑+职业流+单元剧。主角巡检城市边界，每个单元解决一个异常并推进长线真相。",
+      "source_url": "fixture://fanqie_rank_sample",
+      "tags": ["民俗悬疑", "职业流", "单元剧"],
+      "updated_at": "",
+      "raw": {}
+    }
+  ]
+}
+

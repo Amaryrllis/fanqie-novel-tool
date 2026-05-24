@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fanqie-novel-tool"
+version = "0.1.0"
+description = "A deployable tool for Fanqie ranking scouting, novel planning, drafting, and submission packaging."
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+novel-tool = "noveltool.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["noveltool*"]
+
