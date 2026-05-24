@@ -15,7 +15,7 @@
 python -m venv .venv
 source .venv/bin/activate
 pip install -e .
-novel-tool build --output outputs/jiucheng --write-chapters
+novel-tool build --project-name 旧城灯约 --write-chapters
 ```
 
 Windows PowerShell:
@@ -24,14 +24,31 @@ Windows PowerShell:
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -e .
-novel-tool build --output outputs\jiucheng --write-chapters
+novel-tool build --project-name 旧城灯约 --write-chapters
 ```
 
 不安装包也可以直接运行：
 
 ```bash
-python -m noveltool build --output outputs/jiucheng --write-chapters
+python -m noveltool build --project-name 旧城灯约 --write-chapters
 ```
+
+默认不传 `--output` 时，工具会把生成文件写入档案区：
+
+```text
+archives/旧城灯约/
+  runs/20260524-203000/
+  latest/
+  latest-run.txt
+```
+
+`runs/<时间戳>/` 保留每次手动或定时执行的完整结果，`latest/` 是最近一次结果的副本。也可以显式指定档案区和小说名：
+
+```bash
+novel-tool build --archive-root /srv/novel-archives --novel-name 旧城灯约 --write-chapters
+```
+
+如果继续使用 `--output`，则按指定目录输出，不自动进入档案区。
 
 ## 使用 LLM 扩写章节
 
@@ -41,7 +58,7 @@ python -m noveltool build --output outputs/jiucheng --write-chapters
 export NOVEL_LLM_API_KEY="你的 key"
 export NOVEL_LLM_BASE_URL="https://api.openai.com"
 export NOVEL_LLM_MODEL="你的模型名"
-novel-tool build --output outputs/jiucheng --write-chapters --draft-mode llm
+novel-tool build --project-name 旧城灯约 --write-chapters --draft-mode llm
 ```
 
 每章目标字数默认是 `target_words / chapters`，即 20 章约 20 万字时每章约 1 万字。实际平台连载常见章节更短，建议投稿前按编辑和活动规则拆分。
@@ -56,13 +73,54 @@ cd fanqie-novel-tool
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e .
-novel-tool build --output /srv/novels/jiucheng --write-chapters
+novel-tool build --config config.example.json --archive-root /srv/novel-archives
 ```
 
-可用 cron 做每日榜单快照：
+## 定时执行
 
-```cron
-0 16 * * * cd /srv/fanqie-novel-tool && . .venv/bin/activate && novel-tool scout --output /srv/novels/daily-scout
+先准备一份配置文件，例如 `/srv/fanqie-novel-tool/config.prod.json`：
+
+```json
+{
+  "project_name": "旧城灯约",
+  "novel_name": "旧城灯约",
+  "archive_root": "/srv/novel-archives",
+  "write_chapters": true,
+  "draft_mode": "packet",
+  "chapters": 20,
+  "target_words": 200000
+}
+```
+
+生成一份 cron 文件，不安装：
+
+```bash
+novel-tool schedule create \
+  --name jiucheng-nightly \
+  --config /srv/fanqie-novel-tool/config.prod.json \
+  --workdir /srv/fanqie-novel-tool \
+  --python /srv/fanqie-novel-tool/.venv/bin/python \
+  --archive-root /srv/novel-archives \
+  --daily-at 02:00
+```
+
+确认输出无误后写入当前用户 crontab：
+
+```bash
+novel-tool schedule create \
+  --name jiucheng-nightly \
+  --config /srv/fanqie-novel-tool/config.prod.json \
+  --workdir /srv/fanqie-novel-tool \
+  --python /srv/fanqie-novel-tool/.venv/bin/python \
+  --archive-root /srv/novel-archives \
+  --daily-at 02:00 \
+  --install
+```
+
+移除定时任务：
+
+```bash
+novel-tool schedule remove --name jiucheng-nightly
 ```
 
 ## 扩展点
@@ -78,17 +136,20 @@ novel-tool build --output /srv/novels/jiucheng --write-chapters
 ## 输出结构
 
 ```text
-outputs/jiucheng/
-  00-data/
-  01-bible/
-  02-outline/
-  03-chapters/
-  04-submission/
-  05-ai-records/
-  pipeline-manifest.json
+archives/旧城灯约/
+  latest/
+  latest-run.txt
+  runs/
+    20260524-203000/
+      00-data/
+      01-bible/
+      02-outline/
+      03-chapters/
+      04-submission/
+      05-ai-records/
+      pipeline-manifest.json
 ```
 
 ## 平台规则提醒
 
 番茄官网帮助中心显示，作品会涉及创建作品、章节发布、内容审核、原创首发、抄袭规则等要求；内容发布规范明确禁止批量无意义内容、恶意水文、侵权和违规内容。工具会保留 AI 使用记录，并在投稿包中提醒人工复核平台最新要求。
-

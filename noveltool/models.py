@@ -117,6 +117,9 @@ class PipelineResult:
     chapter_paths: list[str]
     submission_paths: list[str]
     warnings: list[str]
+    archive_dir: str = ""
+    latest_dir: str = ""
+    run_id: str = ""
 
 
 def to_dict(value: Any) -> Any:
@@ -127,4 +130,3 @@ def to_dict(value: Any) -> Any:
     if isinstance(value, dict):
         return {key: to_dict(item) for key, item in value.items()}
     return value
-

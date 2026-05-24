@@ -1,13 +1,15 @@
 {
   "project_name": "旧城灯约",
+  "novel_name": "旧城灯约",
   "genre_lane": "都市怪谈高武",
   "audience": "番茄男频读者，偏规则怪谈、组织任务、轻群像",
+  "archive_root": "archives",
   "rank_url": "https://fanqienovel.com/rank",
   "top_n": 10,
   "chapters": 20,
   "target_words": 200000,
   "write_chapters": true,
   "draft_mode": "packet",
+  "no_latest": false,
   "submitter": "fanqie_manual"
 }
-
