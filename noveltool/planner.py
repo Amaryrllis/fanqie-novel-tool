@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+import json
+import re
+from typing import Any
+
+from .llm import LLMError, OpenAICompatibleChatClient
 from .models import (
     ChapterBeat,
     Character,
@@ -10,14 +15,130 @@ from .models import (
 )
 
 
-class TwentyChapterPlanner:
+class LLMTrendPlanner:
     def __init__(
         self,
         project_name: str,
         genre_lane: str,
         audience: str,
-        chapters: int = 20,
-        target_words: int = 200000,
+        chapters: int = 15,
+        target_words: int = 100000,
+        client: OpenAICompatibleChatClient | None = None,
+    ) -> None:
+        self.project_name = project_name
+        self.genre_lane = genre_lane
+        self.audience = audience
+        self.chapters = chapters
+        self.target_words = target_words
+        self.client = client or OpenAICompatibleChatClient()
+
+    def plan(self, report: TrendReport) -> ProjectPlan:
+        if not self.client.configured:
+            raise LLMError("LLM 新书计划需要配置 NOVEL_LLM_API_KEY 和 NOVEL_LLM_MODEL。")
+
+        raw = self.client.generate(
+            system_prompt=self._system_prompt(),
+            user_prompt=self._user_prompt(report),
+            max_tokens=7000,
+        )
+        data = _extract_json_object(raw)
+        return project_plan_from_mapping(
+            data,
+            report=report,
+            fallback_project_name=self.project_name,
+            fallback_genre_lane=self.genre_lane,
+            fallback_audience=self.audience,
+            chapters=self.chapters,
+            target_words=self.target_words,
+        )
+
+    def _system_prompt(self) -> str:
+        return (
+            "你是中文网文新书策划助手。你的任务是根据榜单趋势生成全新原创小说计划。"
+            "必须学习结构趋势，不得复刻榜单作品的书名、角色、组织、专属设定或桥段。"
+            "计划必须适合连载试读：前3章交付读者承诺，每章有冲突、选择、后果或新信息。"
+            "只输出 JSON，不要输出 Markdown，不要解释。"
+        )
+
+    def _user_prompt(self, report: TrendReport) -> str:
+        trend_summary = {
+            "source": report.source_url,
+            "keyword_counts": report.keyword_counts,
+            "status_counts": report.status_counts,
+            "observations": report.observations,
+            "avoid": report.avoid_list,
+            "sample_books": [
+                {
+                    "rank": book.rank,
+                    "title": book.title,
+                    "author": book.author,
+                    "status": book.status,
+                    "tags": book.tags[:8],
+                    "summary": book.summary[:180],
+                }
+                for book in report.books[:10]
+            ],
+        }
+        schema = {
+            "project_name": "项目名，可用主书名或简短代号",
+            "genre_lane": "题材赛道",
+            "audience": "目标读者",
+            "working_title": "《主书名》",
+            "alternate_titles": ["《备选1》", "《备选2》", "《备选3》"],
+            "logline": "一句话梗概",
+            "reader_promise": "读者承诺",
+            "selling_points": ["3-6条卖点"],
+            "world_rules": ["3-6条世界或故事规则"],
+            "characters": [
+                {
+                    "name": "角色名",
+                    "role": "主角/搭档/对手等",
+                    "function": "叙事功能",
+                    "desire": "显性欲望",
+                    "secret": "秘密或反转",
+                }
+            ],
+            "chapters": [
+                {
+                    "number": 1,
+                    "title": "章节标题",
+                    "chapter_job": "hook/setup/escalation/reveal/reversal/payoff等",
+                    "pov": "视角角色",
+                    "emotional_turn": "本章情绪转折",
+                    "conflict": "具体冲突/压力",
+                    "payoff": "本章小回收/爽点",
+                    "end_hook": "结尾钩子",
+                    "beats": ["4-6个分场节拍，每个都包含冲突、选择、后果或新信息"],
+                }
+            ],
+        }
+        return "\n".join(
+            [
+                f"目标：生成全新原创小说计划，{self.chapters}章，总字数约{self.target_words}字。",
+                f"用户指定赛道：{self.genre_lane}",
+                f"目标读者：{self.audience}",
+                "要求：",
+                f"- 必须输出正好 {self.chapters} 个章节。",
+                f"- 每章 target_words 将由程序自动设为约 {self.target_words // max(1, self.chapters)} 字。",
+                "- 不要沿用样本作品的专属设定，不要写同人，不要写榜单作品续作。",
+                "- 前3章必须完成高概念、主角欲望、核心冲突、能力/规则/关系钩子的交付。",
+                "- 第15章必须完成一个阶段性故事闭环，并留下下一卷门槛。",
+                "榜单趋势摘要：",
+                json.dumps(trend_summary, ensure_ascii=False),
+                "请严格按这个 JSON schema 输出：",
+                json.dumps(schema, ensure_ascii=False),
+            ]
+        )
+
+
+class TrendFallbackPlanner:
+    def __init__(
+        self,
+        project_name: str,
+        genre_lane: str,
+        audience: str,
+        chapters: int = 15,
+        target_words: int = 100000,
     ) -> None:
         self.project_name = project_name
         self.genre_lane = genre_lane
@@ -26,8 +147,75 @@ class TwentyChapterPlanner:
         self.target_words = target_words
 
     def plan(self, report: TrendReport) -> ProjectPlan:
-        concept = self._concept()
-        chapter_beats = self._chapter_beats()
+        keywords = [key for key, _count in sorted(report.keyword_counts.items(), key=lambda item: -item[1])]
+        primary = keywords[0] if keywords else self.genre_lane
+        secondary = keywords[1] if len(keywords) > 1 else "成长"
+        title = f"《{primary}边界》"
+        concept = StoryConcept(
+            working_title=title,
+            alternate_titles=[f"《{primary}观察员》", f"《{secondary}试炼》", "《第十五章之后》"],
+            genre_lane=self.genre_lane,
+            audience=self.audience,
+            logline=f"一个普通人被卷入{primary}与{secondary}交织的异常事件，必须在十五个连续危机中建立自己的规则。",
+            reader_promise=f"榜单趋势驱动的{self.genre_lane}新书方案：高概念开局、清晰规则、连续升级、阶段闭环。",
+            selling_points=[
+                f"结合榜单高频信号：{primary}。",
+                f"副线承接趋势：{secondary}。",
+                "每章围绕冲突、选择、后果或新信息推进。",
+                "第15章完成阶段性故事闭环，并抬出下一阶段门槛。",
+            ],
+            world_rules=[
+                "主角每次解决外部危机，都必须付出一个可追踪代价。",
+                "对手势力并非单纯阻挠，而是掌握更早版本的真相。",
+                "所有单元事件都必须回到主线秘密，不能变成可替换副本。",
+            ],
+            characters=[
+                Character("主角", "主角", "承担读者代入、选择和代价", "从被动求生变成主动破局", "与核心规则存在未揭示关联"),
+                Character("搭档", "搭档", "提供信息差、情感压力和反向选择", "证明自己的判断没有错", "曾经参与过旧事件"),
+                Character("对手", "对手", "制造阶段压迫并代表另一套价值观", "拿到核心规则的控制权", "知道主角身份的另一种解释"),
+            ],
+        )
+        per_chapter = max(1000, self.target_words // max(1, self.chapters))
+        chapter_beats = []
+        jobs = [
+            "hook",
+            "setup",
+            "choice",
+            "consequence",
+            "first payoff",
+            "new pressure",
+            "relationship turn",
+            "rule reveal",
+            "reversal",
+            "midpoint payoff",
+            "cost",
+            "opponent pressure",
+            "counterattack",
+            "final squeeze",
+            "arc payoff",
+        ]
+        for number in range(1, self.chapters + 1):
+            job = jobs[min(number - 1, len(jobs) - 1)]
+            chapter_beats.append(
+                ChapterBeat(
+                    number=number,
+                    title=f"{primary}事件-{number:02d}",
+                    target_words=per_chapter,
+                    chapter_job=job,
+                    pov="主角",
+                    emotional_turn="从被动承受到主动判断" if number <= 5 else "从局部胜利转向更大代价",
+                    conflict=f"主角面对与{primary}相关的具体危机，必须在安全和真相之间做选择。",
+                    payoff="获得一个可用线索或规则，但付出后续代价。",
+                    end_hook="新的证据指向更大的幕后规则。" if number < self.chapters else "阶段危机解决，但下一层真相开启。",
+                    beats=[
+                        "开场以具体危险或任务进入。",
+                        "主角提出目标并遭遇具体阻力。",
+                        "信息差扩大，迫使主角改变策略。",
+                        "主角做出选择，带来可见后果。",
+                        "结尾留下下一章必须回答的问题。",
+                    ],
+                )
+            )
         return ProjectPlan(
             project_name=self.project_name,
             target_words=self.target_words,
@@ -38,100 +226,84 @@ class TwentyChapterPlanner:
             generated_at=now_iso(),
         )
 
-    def _concept(self) -> StoryConcept:
-        return StoryConcept(
-            working_title="《夜班修灯人：整座城欠我一盏灯》",
-            alternate_titles=[
-                "《我在旧城修补人间裂缝》",
-                "《开局修灯，照出满城旧神》",
-                "《灯灭之后，我接到了神明工单》",
-            ],
-            genre_lane=self.genre_lane,
-            audience=self.audience,
-            logline=(
-                "旧城区夜班路灯维修工沈烬能看见城市里灯照不到的裂缝。"
-                "每修好一盏异常路灯，他就能封存一条怪谈规则，"
-                "也会被城市记录下一笔必须偿还的夜班债。"
-            ),
-            reader_promise=(
-                "用普通职业处理超凡异常：工单、绝缘手套、断丝钳和维修流程，"
-                "对抗民俗怪谈、白昼基金会和沉睡旧神。"
-            ),
-            selling_points=[
-                "职业钩子：路灯维修工切入都市怪谈，日常工具变成规则武器。",
-                "能力钩子：修灯即封印，每盏灯对应一条可调用但有代价的怪谈规则。",
-                "代价钩子：能力会累计夜班债，债务到期必须完成危险工单。",
-                "爽点钩子：别人恐惧怪谈，主角按工单排障、验电、封存。",
-                "长线钩子：城市照明系统其实是旧神时代留下的封印网络。",
-            ],
-            world_rules=[
-                "灯光覆盖处，怪谈必须遵守人间秩序；灯光照不到处，旧规则会短暂复苏。",
-                "维修完成后，主角能借用一次被封存的规则，但会增加夜班债。",
-                "夜班债不是金钱，而是城市要求主角替它修补越来越大的裂缝。",
-                "白昼基金会主张熄灯释放旧神残骸，让人类获得进化资格。",
-                "全城灯塔不是照明设施，而是推迟某位旧神苏醒的倒计时装置。",
-            ],
-            characters=[
-                Character("沈烬", "主角", "夜班路灯维修工，承担读者代入和规则实操", "挣钱下班，查清父亲失踪真相", "父亲旧档案被城市登记为灯损"),
-                Character("林照夜", "搭档", "档案员，解释规则并隐藏关键情报", "证明自己不是被修补出来的伪人", "她也曾被一盏灯救回"),
-                Character("周既明", "导师", "老灯匠，提供旧城历史和反常识提醒", "守住第一座灯塔", "知道灯塔真正照着什么"),
-                Character("白昼基金会", "对手组织", "制造白天的黑影和熄灯事件", "释放旧神残骸，推动新人类计划", "他们掌握主角父亲最后一次工单"),
-            ],
-        )
 
-    def _chapter_beats(self) -> list[ChapterBeat]:
-        per_chapter = max(1000, self.target_words // max(1, self.chapters))
-        raw = [
-            ("灯照不亮的路口", "开篇钩子", "沈烬接到夜班维修单，路灯完好却照不亮斑马线。", "他想快点下班，却发现工单对象不是灯，是一个站在暗处的人。", "维修系统弹出父亲十年前的工号。"),
-            ("杆子里的求救声", "异常显形", "路灯杆内传来自己的求救声，暗处的人影开始模仿他的动作。", "他从逃避变成试图按维修流程验证异常。", "灯杆里喊出他母亲的名字。"),
-            ("第一次误修", "能力觉醒", "沈烬误把封印流程当成普通检修，封住一条不能回头的规则。", "他从普通人变成欠债人。", "手背出现第一笔夜班债。"),
-            ("全街熄灯", "组织邀请", "城市管理处夜班队找上门，要求他加入异常维修组。", "他拒绝牵扯，却因一条街同时熄灯被迫回头。", "黑暗里所有人影都朝他敬礼。"),
-            ("无影公交站", "首个副本", "公交站牌显示已死亡乘客名单，末班车只接没有影子的人。", "他必须救下还活着的乘客，同时不暴露自己能看见名单。", "名单最后一行出现沈烬。"),
-            ("灯光范围", "规则教学", "林照夜讲清灯光、阴影债务、封存物三条基础规则。", "沈烬想退场，但母亲旧档案指向同一条公交线。", "父亲失踪记录被标注为灯损。"),
-            ("白天的黑影", "反派登场", "白昼基金会在正午制造黑影，抢夺公交副本封存物。", "沈烬第一次意识到对手不是怪谈，而是人。", "对方在太阳底下熄灭了一盏灯。"),
-            ("断丝钳", "工具升级", "周既明交给他一把断丝钳，可剪断一次怪谈因果。", "他必须决定救人还是保留工具。", "钳口夹住的不是电线，是一段童年记忆。"),
-            ("末班车失控", "小高潮", "公交怪谈摆脱站牌限制，全车乘客被迫循环最后一站。", "沈烬主动熄灭一盏灯，用暗区换取规则反制。", "他救下乘客，却让夜班债翻倍。"),
-            ("家门口的工单", "代价爆发", "夜班债要求他午夜到岗，地点是自己家门口。", "他从旁观者变成家人安全的责任人。", "母亲门外挂着白昼基金会的通行牌。"),
-            ("灯损档案", "家庭线展开", "沈烬查到父亲不是失踪，而是被城市记录为可替换灯芯。", "他愤怒质疑夜班队，却发现队里有人故意隐瞒。", "父亲档案被人改成正在维修。"),
-            ("试衣镜商场", "第二副本", "废弃商场镜中多出一个人，试穿衣服会被替换身份。", "林照夜暴露她对镜中规则异常熟悉。", "镜子里的林照夜比现实多一段伤疤。"),
-            ("被修补的人", "搭档反转", "林照夜承认自己曾死在旧灯塔事故中，被灯光规则补回。", "沈烬要决定是否信任一个规则漏洞。", "她的存在开始被城市回收。"),
-            ("借规则打规则", "主角反击", "沈烬组合公交规则和镜中规则，反制镜中替身。", "他从按流程维修升级为主动设计维修方案。", "镜中人说父亲在地下灯库等他。"),
-            ("白昼交易", "诱惑与选择", "白昼基金会提出交换：交出断丝钳，换父亲下落。", "沈烬动摇，但发现对方想要的是他的欠债资格。", "交易合同上签着父亲的名字。"),
-            ("地下灯库", "深入核心", "沈烬短暂合作进入地下灯库，看到没有太阳的旧城模型。", "他发现城市不是保护人类，而是在拖延某个苏醒。", "灯库最深处封着一座闭眼的城。"),
-            ("灯不是保护", "卷内大反转", "旧灯塔的光不是封印怪谈，而是让旧神继续睡着的麻醉。", "沈烬必须接受自己一直在修补更大的谎言。", "父亲的声音从旧神眼皮下传来。"),
-            ("违规工单", "选择升级", "沈烬改写工单目标：不再只修灯，而是修人间裂缝。", "城市判定他违规，夜班债变成追缴令。", "全城维修员收到抓捕沈烬的通知。"),
-            ("第一块神骨", "终局压迫", "白昼基金会释放第一块旧神残骸，全城影子开始拥有自我。", "沈烬要在被追捕时保护普通人撤进灯区。", "母亲的影子替他挡下一次追缴。"),
-            ("废弃灯塔点亮", "卷内高潮", "沈烬点亮废弃灯塔，用欠债资格把全城规则拉回人间。", "他救下旧城，也确认父亲还活在更深层灯网。", "灯塔照出的不是城市，是一只睁开的眼。"),
-        ]
-        return [
-            ChapterBeat(
-                number=index,
-                title=title,
-                target_words=per_chapter,
-                chapter_job=job,
-                pov="沈烬",
-                emotional_turn=turn,
-                conflict=conflict,
-                payoff=payoff,
-                end_hook=hook,
-                beats=[
-                    "开场给出具体任务或危险，不空铺设定。",
-                    "主角做出可见选择，选择带来新代价。",
-                    "至少揭示一条规则、一个人物秘密或一个反派动作。",
-                    "结尾留下下一章必须回答的问题。",
-                ],
+def _extract_json_object(raw: str) -> dict[str, Any]:
+    text = raw.strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*", "", text)
+        text = re.sub(r"\s*```$", "", text)
+    start = text.find("{")
+    end = text.rfind("}")
+    if start < 0 or end < start:
+        raise LLMError("LLM 新书计划没有返回 JSON 对象。")
+    try:
+        value = json.loads(text[start : end + 1])
+    except json.JSONDecodeError as exc:
+        raise LLMError(f"LLM 新书计划 JSON 解析失败: {exc}") from exc
+    if not isinstance(value, dict):
+        raise LLMError("LLM 新书计划 JSON 顶层必须是对象。")
+    return value
+
+
+def project_plan_from_mapping(
+    data: dict[str, Any],
+    report: TrendReport,
+    fallback_project_name: str,
+    fallback_genre_lane: str,
+    fallback_audience: str,
+    chapters: int,
+    target_words: int,
+) -> ProjectPlan:
+    concept = StoryConcept(
+        working_title=str(data.get("working_title") or data.get("title") or fallback_project_name),
+        alternate_titles=[str(item) for item in data.get("alternate_titles", [])][:5],
+        genre_lane=str(data.get("genre_lane") or fallback_genre_lane),
+        audience=str(data.get("audience") or fallback_audience),
+        logline=str(data.get("logline") or ""),
+        reader_promise=str(data.get("reader_promise") or ""),
+        selling_points=[str(item) for item in data.get("selling_points", [])],
+        world_rules=[str(item) for item in data.get("world_rules", [])],
+        characters=[
+            Character(
+                name=str(item.get("name") or "未命名角色"),
+                role=str(item.get("role") or ""),
+                function=str(item.get("function") or ""),
+                desire=str(item.get("desire") or ""),
+                secret=str(item.get("secret") or ""),
             )
-            for index, (title, job, conflict, turn, hook) in enumerate(raw[: self.chapters], start=1)
-            for payoff in [self._payoff_for(index)]
-        ]
-
-    @staticmethod
-    def _payoff_for(index: int) -> str:
-        if index in {5, 9, 14, 20}:
-            return "阶段性爽点兑现：用规则救人、反杀或点亮关键灯。"
-        if index in {3, 10, 17, 18}:
-            return "代价兑现：能力不是免费外挂，选择会留下账单。"
-        return "信息推进：新增规则、关系或长线真相。"
+            for item in data.get("characters", [])
+            if isinstance(item, dict)
+        ],
+    )
+    per_chapter = max(1000, target_words // max(1, chapters))
+    raw_chapters = [item for item in data.get("chapters", []) if isinstance(item, dict)]
+    chapter_beats: list[ChapterBeat] = []
+    for index in range(chapters):
+        item = raw_chapters[index] if index < len(raw_chapters) else {}
+        beats = item.get("beats", [])
+        chapter_beats.append(
+            ChapterBeat(
+                number=index + 1,
+                title=str(item.get("title") or f"第{index + 1}章"),
+                target_words=per_chapter,
+                chapter_job=str(item.get("chapter_job") or "escalation"),
+                pov=str(item.get("pov") or "主角"),
+                emotional_turn=str(item.get("emotional_turn") or "局势升级"),
+                conflict=str(item.get("conflict") or "主角面对新的具体压力并必须做出选择。"),
+                payoff=str(item.get("payoff") or "获得阶段性信息或代价回收。"),
+                end_hook=str(item.get("end_hook") or "新的问题出现，推动下一章。"),
+                beats=[str(beat) for beat in beats] if isinstance(beats, list) else [str(beats)],
+            )
+        )
+    return ProjectPlan(
+        project_name=str(data.get("project_name") or fallback_project_name),
+        target_words=target_words,
+        chapters=chapters,
+        concept=concept,
+        trend_report=report,
+        chapter_beats=chapter_beats,
+        generated_at=now_iso(),
+    )
 
 
 def plan_to_markdown(plan: ProjectPlan) -> str:
@@ -139,7 +311,7 @@ def plan_to_markdown(plan: ProjectPlan) -> str:
     character_rows = [
         f"| {char.name} | {char.role} | {char.function} | {char.desire} | {char.secret} |"
         for char in concept.characters
-    ]
+    ] or ["|  |  |  |  |  |"]
     chapter_rows = [
         f"| {chapter.number} | {chapter.title} | {chapter.target_words} | {chapter.chapter_job} | "
         f"{chapter.conflict} | {chapter.end_hook} |"
@@ -147,7 +319,7 @@ def plan_to_markdown(plan: ProjectPlan) -> str:
     ]
     return "\n".join(
         [
-            f"# {plan.project_name}：20章写作计划",
+            f"# {plan.project_name}：{plan.chapters}章写作计划",
             "",
             f"- 目标字数：{plan.target_words}",
             f"- 章节数：{plan.chapters}",
@@ -181,7 +353,7 @@ def plan_to_markdown(plan: ProjectPlan) -> str:
             "| --- | --- | --- | --- | --- |",
             *character_rows,
             "",
-            "## 前20章节奏表",
+            f"## 前{plan.chapters}章节奏表",
             "",
             "| 章 | 标题 | 目标字数 | 章节任务 | 冲突/压力 | 结尾钩子 |",
             "| --- | --- | --- | --- | --- | --- |",
@@ -189,8 +361,7 @@ def plan_to_markdown(plan: ProjectPlan) -> str:
             "",
             "## 制作说明",
             "",
-            "- 20章是一个完整卷内故事：公交站副本、镜中商场副本、地下灯库真相和废弃灯塔高潮均有回收。",
-            "- 20万字目标下，每章约1万字；如按平台连载体验，可拆成40-80个更短章节，但保留这20个故事单元。",
+            f"- {plan.chapters}章应形成一个阶段性完整故事，最后一章回收主冲突并打开下一阶段门槛。",
             "- 正文发布前应做人审：连续性、原创性、平台内容规范、AI使用披露和敏感内容。",
             "",
         ]
@@ -221,11 +392,7 @@ def bible_to_markdown(plan: ProjectPlan) -> str:
             ],
             "## 长线伏笔",
             "",
-            "- 父亲最后一张工单与旧神眼皮下的声音有关。",
-            "- 林照夜被灯光规则补回，她可能随时被城市回收。",
-            "- 白昼基金会并非纯粹邪恶，他们掌握一部分城市谎言。",
-            "- 废弃灯塔点亮后，下一卷进入更深层灯网。",
+            *[f"- 第{chapter.number}章钩子：{chapter.end_hook}" for chapter in plan.chapter_beats[-3:]],
             "",
         ]
     )
-

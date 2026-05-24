@@ -4,8 +4,9 @@
 
 1. 抓取番茄公开榜单，保存榜单快照。
 2. 对榜单做拆书分析，提取题材、卖点、结构习惯。
-3. 生成 20 章、约 20 万字的完整故事写作计划，并可生成前 20 章写作包或调用 LLM 扩写。
-4. 生成番茄投稿材料包，并保留可替换的投稿提交器接口。
+3. 让 LLM 根据榜单趋势生成全新原创小说计划，默认 15 章、约 10 万字。
+4. 调用 LLM 扩写章节；无 LLM 配置时生成趋势兜底计划和章节写作包。
+5. 生成番茄投稿材料包，并保留可替换的投稿提交器接口。
 
 默认实现不会绕过番茄登录、验证码、实名认证、人工审核或平台规则。`fanqie_manual` 提交器只生成投稿材料和人工发布清单；如果后续拿到官方允许的接口，可以新增提交器实现。
 
@@ -15,7 +16,7 @@
 python -m venv .venv
 source .venv/bin/activate
 pip install -e .
-novel-tool build --project-name 旧城灯约 --write-chapters
+novel-tool build --project-name 榜单趋势新书 --write-chapters
 ```
 
 Windows PowerShell:
@@ -24,19 +25,19 @@ Windows PowerShell:
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -e .
-novel-tool build --project-name 旧城灯约 --write-chapters
+novel-tool build --project-name 榜单趋势新书 --write-chapters
 ```
 
 不安装包也可以直接运行：
 
 ```bash
-python -m noveltool build --project-name 旧城灯约 --write-chapters
+python -m noveltool build --project-name 榜单趋势新书 --write-chapters
 ```
 
 默认不传 `--output` 时，工具会把生成文件写入档案区：
 
 ```text
-archives/旧城灯约/
+archives/榜单趋势新书/
   runs/20260524-203000/
   latest/
   latest-run.txt
@@ -45,23 +46,25 @@ archives/旧城灯约/
 `runs/<时间戳>/` 保留每次手动或定时执行的完整结果，`latest/` 是最近一次结果的副本。也可以显式指定档案区和小说名：
 
 ```bash
-novel-tool build --archive-root /srv/novel-archives --novel-name 旧城灯约 --write-chapters
+novel-tool build --archive-root /srv/novel-archives --novel-name 榜单趋势新书 --write-chapters
 ```
 
 如果继续使用 `--output`，则按指定目录输出，不自动进入档案区。
 
-## 使用 LLM 扩写章节
+## 使用 LLM 生成计划并扩写章节
 
-默认 `draft_mode=packet` 会生成每章写作包，适合人工或后续模型扩写。要让工具调用 OpenAI 兼容接口扩写：
+默认流程是：榜单抓取 -> 拆书分析 -> LLM 根据趋势生成全新小说计划 -> LLM 扩写章节。LLM 使用 OpenAI 兼容接口：
 
 ```bash
 export NOVEL_LLM_API_KEY="你的 key"
 export NOVEL_LLM_BASE_URL="https://api.openai.com"
 export NOVEL_LLM_MODEL="你的模型名"
-novel-tool build --project-name 旧城灯约 --write-chapters --draft-mode llm
+novel-tool build --project-name 榜单趋势新书 --write-chapters
 ```
 
-每章目标字数默认是 `target_words / chapters`，即 20 章约 20 万字时每章约 1 万字。实际平台连载常见章节更短，建议投稿前按编辑和活动规则拆分。
+默认每章目标字数是 `100000 / 15`，约 6666 字。实际平台连载常见章节更短，建议投稿前按编辑和活动规则拆分。
+
+如果没有配置 LLM，工具会退回趋势兜底计划和章节写作包，并在 `pipeline-manifest.json` 中记录警告；不会再使用固定演示小说骨架。
 
 ## 邮件发送
 
@@ -74,7 +77,7 @@ export NOVEL_SMTP_USERNAME="sender@example.com"
 export NOVEL_SMTP_PASSWORD="邮箱授权码"
 export NOVEL_EMAIL_FROM="sender@example.com"
 
-novel-tool build --project-name 旧城灯约 --write-chapters --email-to editor@example.com
+novel-tool build --project-name 榜单趋势新书 --write-chapters --email-to editor@example.com
 ```
 
 配置文件也支持：
@@ -84,7 +87,7 @@ novel-tool build --project-name 旧城灯约 --write-chapters --email-to editor@
   "email": {
     "enabled": true,
     "to": "editor@example.com",
-    "subject": "旧城灯约生成结果",
+    "subject": "榜单趋势新书生成结果",
     "smtp_host": "smtp.example.com",
     "smtp_port": 587,
     "use_tls": true,
@@ -97,7 +100,7 @@ novel-tool build --project-name 旧城灯约 --write-chapters --email-to editor@
 如果附件超过 `max_attachment_mb`，工具只发送摘要和本地输出路径，不附带 zip。只想发摘要可加：
 
 ```bash
-novel-tool build --project-name 旧城灯约 --email-to editor@example.com --email-no-zip
+novel-tool build --project-name 榜单趋势新书 --email-to editor@example.com --email-no-zip
 ```
 
 ## Ubuntu 部署
@@ -119,13 +122,13 @@ novel-tool build --config config.example.json --archive-root /srv/novel-archives
 
 ```json
 {
-  "project_name": "旧城灯约",
-  "novel_name": "旧城灯约",
+  "project_name": "榜单趋势新书",
+  "novel_name": "榜单趋势新书",
   "archive_root": "/srv/novel-archives",
   "write_chapters": true,
-  "draft_mode": "packet",
-  "chapters": 20,
-  "target_words": 200000
+  "draft_mode": "llm",
+  "chapters": 15,
+  "target_words": 100000
 }
 ```
 
@@ -173,7 +176,7 @@ novel-tool schedule remove --name jiucheng-nightly
 ## 输出结构
 
 ```text
-archives/旧城灯约/
+archives/榜单趋势新书/
   latest/
   latest-run.txt
   runs/

@@ -3,12 +3,12 @@
   "books": [
     {
       "rank": 1,
-      "title": "样例：旧城异常档案",
+      "title": "样例：边界异常档案",
       "author": "样例作者A",
       "category": "都市脑洞",
       "status": "连载中",
       "readers": "在读: 30万",
-      "summary": "都市怪谈+组织任务+规则能力。普通职员在旧城档案馆接触异常工单，每次解决事件都会留下代价。",
+      "summary": "都市怪谈+组织任务+规则能力。普通职员在边界档案馆接触异常工单，每次解决事件都会留下代价。",
       "source_url": "fixture://fanqie_rank_sample",
       "tags": ["都市怪谈", "组织任务", "规则能力"],
       "updated_at": "",
@@ -33,7 +33,7 @@
       "author": "样例作者C",
       "category": "都市高武",
       "status": "连载中",
-      "readers": "在读: 20万",
+      "readers": "在读: 9万",
       "summary": "都市高武+副本任务+升级。维修员通过处理异常设施获得规则工具，同时被隐藏组织追踪。",
       "source_url": "fixture://fanqie_rank_sample",
       "tags": ["都市高武", "副本任务", "升级"],
@@ -68,4 +68,3 @@
     }
   ]
 }
-

@@ -9,13 +9,13 @@ from noveltool.scheduler import ScheduleSpec, cron_from_daily_at, render_cron_bl
 
 class ArchiveSchedulerTest(unittest.TestCase):
     def test_safe_folder_name_keeps_chinese_and_removes_invalid_chars(self):
-        self.assertEqual(safe_folder_name("《旧城:灯约》"), "旧城-灯约")
+        self.assertEqual(safe_folder_name("《趋势:新书》"), "趋势-新书")
 
     def test_resolve_archive_paths(self):
-        paths = resolve_archive_paths("archives", "旧城灯约", run_id="manual")
-        self.assertEqual(paths.archive_dir, Path("archives") / "旧城灯约")
-        self.assertEqual(paths.run_dir, Path("archives") / "旧城灯约" / "runs" / "manual")
-        self.assertEqual(paths.latest_dir, Path("archives") / "旧城灯约" / "latest")
+        paths = resolve_archive_paths("archives", "榜单趋势新书", run_id="manual")
+        self.assertEqual(paths.archive_dir, Path("archives") / "榜单趋势新书")
+        self.assertEqual(paths.run_dir, Path("archives") / "榜单趋势新书" / "runs" / "manual")
+        self.assertEqual(paths.latest_dir, Path("archives") / "榜单趋势新书" / "latest")
 
     def test_cli_build_uses_archive_when_output_is_omitted(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -25,17 +25,19 @@ class ArchiveSchedulerTest(unittest.TestCase):
                     "--archive-root",
                     tmp,
                     "--project-name",
-                    "旧城灯约",
+                    "榜单趋势新书",
                     "--run-id",
                     "manual",
                     "--offline",
                     "--write-chapters",
+                    "--draft-mode",
+                    "packet",
                 ]
             )
-            root = Path(tmp) / "旧城灯约"
+            root = Path(tmp) / "榜单趋势新书"
             self.assertEqual(exit_code, 0)
-            self.assertTrue((root / "runs" / "manual" / "02-outline" / "20-chapter-writing-plan.md").exists())
-            self.assertTrue((root / "latest" / "02-outline" / "20-chapter-writing-plan.md").exists())
+            self.assertTrue((root / "runs" / "manual" / "02-outline" / "15-chapter-writing-plan.md").exists())
+            self.assertTrue((root / "latest" / "02-outline" / "15-chapter-writing-plan.md").exists())
             self.assertTrue((root / "latest-run.txt").exists())
 
     def test_scheduler_render(self):

@@ -21,15 +21,8 @@ class ManualFanqieSubmissionAdapter:
 
     def _build_package(self, plan: ProjectPlan) -> SubmissionPackage:
         concept = plan.concept
-        tags = [
-            "都市高武",
-            "规则怪谈",
-            "民俗悬疑",
-            "组织任务",
-            "轻群像",
-            "无系统",
-            "职业流",
-        ]
+        tags = self._tags(plan)
+        first = plan.chapter_beats[0] if plan.chapter_beats else None
         return SubmissionPackage(
             platform="番茄免费小说/番茄作家助手",
             prepared_at=now_iso(),
@@ -37,17 +30,14 @@ class ManualFanqieSubmissionAdapter:
             genre_lane=concept.genre_lane,
             tags=tags,
             target_words=plan.target_words,
-            short_blurb=(
-                "夜班路灯维修工沈烬能看见灯照不到的城市裂缝。"
-                "每修好一盏异常路灯，他就能封存一条怪谈规则，也欠下更危险的夜班债。"
-            ),
+            short_blurb=concept.logline,
             long_synopsis=self._long_synopsis(plan),
             opening_checklist={
-                "Hook": "第一章出现灯照不亮的路口和非灯类维修对象。",
-                "Protagonist desire": "沈烬只想修完下班赚钱，但被父亲旧工号拖入异常。",
-                "Conflict": "普通维修流程撞上怪谈规则，且组织和反派都在争夺他。",
-                "Genre promise": "都市怪谈、规则能力、工单副本、组织任务。",
-                "End pull": "每章结尾都推进父亲失踪、夜班债或旧神灯网。",
+                "Hook": first.conflict if first else "第一章必须出现核心冲突。",
+                "Protagonist desire": self._main_desire(plan),
+                "Conflict": first.end_hook if first else "前三章必须交付读者承诺。",
+                "Genre promise": concept.reader_promise,
+                "End pull": "每章结尾都推进主线秘密、人物代价或关系变化。",
                 "Content risk": "投稿前复核暴力尺度、封建迷信表达、低质重复、AI披露和原创性。",
             },
             risk_notes=[
@@ -66,7 +56,7 @@ class ManualFanqieSubmissionAdapter:
                 },
                 {
                     "area": "大纲与章节包",
-                    "ai_role": "生成20章结构、冲突链和写作提示",
+                    "ai_role": f"根据榜单趋势生成{plan.chapters}章结构、冲突链和写作提示",
                     "human_role": "审校、重写、确认原创性和平台适配",
                     "included_in_final_text": "部分可能进入最终稿",
                     "notes": "最终发布前需人工定稿",
@@ -82,18 +72,32 @@ class ManualFanqieSubmissionAdapter:
         )
 
     @staticmethod
+    def _tags(plan: ProjectPlan) -> list[str]:
+        raw = [plan.concept.genre_lane, *plan.concept.selling_points[:3], *plan.trend_report.keyword_counts.keys()]
+        tags: list[str] = []
+        for item in raw:
+            for piece in str(item).replace("：", " ").replace("+", " ").replace("、", " ").split():
+                cleaned = piece.strip("，。；：,.|[]【】")
+                if cleaned and len(cleaned) <= 12 and cleaned not in tags:
+                    tags.append(cleaned)
+        return tags[:10] or [plan.concept.genre_lane]
+
+    @staticmethod
+    def _main_desire(plan: ProjectPlan) -> str:
+        for char in plan.concept.characters:
+            if "主" in char.role or "主角" in char.name:
+                return char.desire
+        return plan.concept.characters[0].desire if plan.concept.characters else "主角必须在外部压力下做出选择。"
+
+    @staticmethod
     def _long_synopsis(plan: ProjectPlan) -> str:
         chapter_line = "；".join(
-            f"{chapter.number}.{chapter.title}" for chapter in plan.chapter_beats[:20]
+            f"{chapter.number}.{chapter.title}" for chapter in plan.chapter_beats[: plan.chapters]
         )
         return (
-            "旧城区路灯维修工沈烬在一次夜班中发现，城市中有一些灯并不是为了照明，"
-            "而是在压住灯光外的怪谈规则。他第一次误修后获得封存规则的能力，"
-            "也欠下必须偿还的夜班债。沈烬被迫加入异常维修组，与档案员林照夜、老灯匠周既明一起，"
-            "处理无影公交站、试衣镜商场、白天黑影等工单。随着白昼基金会不断制造熄灯事件，"
-            "沈烬发现父亲失踪和地下灯库有关，而整座城市的照明网络其实是在拖延旧神苏醒。"
-            "前20章完成第一卷：沈烬从只想下班的普通维修工，成长为主动改写工单的人，"
-            "在废弃灯塔点亮全城规则，救下旧城，同时看见更深层灯网里睁开的眼。"
+            f"{plan.concept.logline}\n\n"
+            f"读者承诺：{plan.concept.reader_promise}\n\n"
+            f"前{plan.chapters}章完成一个阶段性故事闭环，围绕主角目标、外部压力、代价升级和阶段回收推进。"
             f"章节链：{chapter_line}"
         )
 
@@ -166,4 +170,3 @@ def manual_checklist_markdown() -> str:
             "",
         ]
     )
-
